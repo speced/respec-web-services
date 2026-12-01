@@ -45,13 +45,13 @@
     "post-merge": "pnpm i"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.8",
+    "@biomejs/biome": "2.6.9",
     "@types/compression": "^1.8.1",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
     "@types/jasmine": "^7.0.0",
     "@types/morgan": "^1.9.10",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "@types/split2": "^4.2.3",
     "jasmine": "^7.0.0",
     "node-mocks-http": "^1.18.1",
