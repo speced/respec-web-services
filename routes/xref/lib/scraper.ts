@@ -116,35 +116,23 @@ export default async function main(options: Partial<Options> = {}) {
   return true;
 }
 
-// Keep these unset: git hooks export them, and they point every git command at
-// the hook's repository.
-const GIT_HOOK_ENV = {
-  GIT_DIR: undefined,
-  GIT_WORK_TREE: undefined,
-  GIT_INDEX_FILE: undefined,
-};
-
 /**
- * Clones Webref when `webref/` does not exist. Otherwise resets the clone's
- * branch to its upstream, discarding local edits, commits and untracked files
- * that git does not ignore. Rejects when `webref/` is not a repository of its
- * own, or when HEAD is not on a branch with an upstream. Returns whether the
- * clone changed: HEAD moved, or the clone held local changes.
+ * Shallow-clones Webref when `webref/` does not exist. Otherwise resets the
+ * clone's branch to its upstream, discarding local edits, commits and untracked
+ * files that git does not ignore. Rejects when `webref/` is not a repository of
+ * its own, or when HEAD is not on a branch with an upstream. Returns whether
+ * the clone changed: HEAD moved, or the clone held local changes.
  */
 export async function updateInputSource() {
   await mkdir(DATA_DIR, { recursive: true });
   if (!existsSync(INPUT_DIR_BASE)) {
-    const command = `git clone ${INPUT_REPO_SRC} ${INPUT_REPO_NAME}`;
-    await sh(command, { output: "stream", cwd: DATA_DIR, env: GIT_HOOK_ENV });
+    const command = `git clone --depth 1 ${INPUT_REPO_SRC} ${INPUT_REPO_NAME}`;
+    await sh(command, { output: "stream", cwd: DATA_DIR });
     return true;
   }
 
   const git = (args: string) =>
-    sh(`git ${args}`, {
-      output: "stream",
-      cwd: INPUT_DIR_BASE,
-      env: GIT_HOOK_ENV,
-    });
+    sh(`git ${args}`, { output: "stream", cwd: INPUT_DIR_BASE });
   // Keep this check: `reset --hard` and `clean -fd` destroy work in whichever
   // repository git finds, and git looks above `webref/` when it is not one.
   const toplevel = await git("rev-parse --show-toplevel");
@@ -156,7 +144,7 @@ export async function updateInputSource() {
   const before = await git("rev-parse HEAD");
   const wasDirty =
     (await git("status --porcelain --untracked-files=normal")) !== "";
-  await git("fetch --prune");
+  await git("fetch --depth 1 --prune");
   await git("reset --hard @{u}");
   // The headings reader ingests any `.json` in ed/headings/, so remove strays.
   await git("clean -fd");

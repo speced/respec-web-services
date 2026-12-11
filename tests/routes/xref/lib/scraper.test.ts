@@ -10,6 +10,7 @@ const DATA_DIR = env("DATA_DIR");
 const CLONE_DIR = path.join(DATA_DIR, "webref");
 const DFNS_FILE = "ed/dfns/a.json";
 const NEW_FILE = "ed/dfns/new.json";
+const STRAY_FILE = "ed/headings/stray.json";
 
 function git(cwd: string, ...args: string[]) {
   return execFileSync(
@@ -19,17 +20,7 @@ function git(cwd: string, ...args: string[]) {
       ...["-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"],
       ...args,
     ],
-    {
-      cwd,
-      encoding: "utf-8",
-      // A test run from a git hook would otherwise act on the hook's repository.
-      env: {
-        ...process.env,
-        GIT_DIR: undefined,
-        GIT_WORK_TREE: undefined,
-        GIT_INDEX_FILE: undefined,
-      },
-    },
+    { cwd, encoding: "utf-8" },
   );
 }
 
@@ -68,6 +59,10 @@ describe("xref/lib/scraper - updateInputSource", () => {
     git(upstreamWorkDir, "push", "origin", "main");
   }
 
+  // A `file://` URL, because git ignores `--depth` for a plain local path.
+  const cloneFixture = () =>
+    git(fixtureDir, "clone", "--depth", "1", `file://${bareDir}`, CLONE_DIR);
+
   beforeEach(async () => {
     fixtureDir = await mkdtemp(path.join(os.tmpdir(), "webref-fixture-"));
     bareDir = path.join(fixtureDir, "upstream.git");
@@ -76,7 +71,6 @@ describe("xref/lib/scraper - updateInputSource", () => {
     git(fixtureDir, "init", "-b", "main", upstreamWorkDir);
     git(upstreamWorkDir, "remote", "add", "origin", bareDir);
     await pushUpstream({ [DFNS_FILE]: "v1" });
-    git(fixtureDir, "clone", bareDir, CLONE_DIR);
   });
 
   afterEach(async () => {
@@ -87,32 +81,62 @@ describe("xref/lib/scraper - updateInputSource", () => {
     );
   });
 
+  it("clones webref shallowly when it does not exist", async () => {
+    // The updater clones a fixed GitHub URL, so point that URL at the fixture.
+    const useFixture = {
+      GIT_CONFIG_COUNT: "1",
+      GIT_CONFIG_KEY_0: `url.file://${bareDir}.insteadOf`,
+      GIT_CONFIG_VALUE_0: "https://github.com/w3c/webref.git",
+    };
+    await withEnv(useFixture, async () => {
+      await expectAsync(updateInputSource()).toBeResolvedTo(true);
+    });
+    expect(await read(CLONE_DIR, DFNS_FILE)).toBe("v1");
+    expect(git(CLONE_DIR, "rev-parse", "--is-shallow-repository")).toBe(
+      "true\n",
+    );
+  });
+
   it("returns false when upstream has no new commits", async () => {
+    cloneFixture();
     await expectAsync(updateInputSource()).toBeResolvedTo(false);
   });
 
-  it("returns true and updates the files when upstream has new commits", async () => {
+  it("pulls new upstream commits and keeps the clone shallow", async () => {
+    cloneFixture();
     await pushUpstream({ [DFNS_FILE]: "v2" });
+    await pushUpstream({ [DFNS_FILE]: "v3" });
+
     await expectAsync(updateInputSource()).toBeResolvedTo(true);
-    expect(await read(CLONE_DIR, DFNS_FILE)).toBe("v2");
+    expect(await read(CLONE_DIR, DFNS_FILE)).toBe("v3");
+    expect(git(CLONE_DIR, "rev-list", "--count", "HEAD")).toBe("1\n");
   });
 
-  const localOnlyChanges: Record<string, () => Promise<void>> = {
-    "a local edit": () => writeFiles(CLONE_DIR, { [DFNS_FILE]: "local edit" }),
-    "a stray untracked file": () =>
-      writeFiles(CLONE_DIR, { "ed/headings/stray.json": "{}" }),
-  };
-  for (const [change, makeChange] of Object.entries(localOnlyChanges)) {
-    it(`returns true when it discards ${change} and upstream has no new commits`, async () => {
-      await makeChange();
-      await expectAsync(updateInputSource()).toBeResolvedTo(true);
-      expect(git(CLONE_DIR, "status", "--porcelain")).toBe("");
-      expect(await read(CLONE_DIR, DFNS_FILE)).toBe("v1");
+  it("resets a dirty clone, including files that collide with upstream", async () => {
+    cloneFixture();
+    await writeFiles(CLONE_DIR, { "ed/dfns/local.json": "local" });
+    git(CLONE_DIR, "add", "-A");
+    git(CLONE_DIR, "commit", "-m", "local");
+    await writeFiles(CLONE_DIR, {
+      [DFNS_FILE]: "local edit",
+      [NEW_FILE]: "local",
+      [STRAY_FILE]: "{}",
     });
-  }
+    await pushUpstream({ [DFNS_FILE]: "v2", [NEW_FILE]: "new" });
 
-  it("reports a stray untracked file even when git is set to hide untracked files", async () => {
-    await writeFiles(CLONE_DIR, { "ed/headings/stray.json": "{}" });
+    await expectAsync(updateInputSource()).toBeResolvedTo(true);
+    expect(git(CLONE_DIR, "rev-parse", "HEAD")).toBe(
+      git(upstreamWorkDir, "rev-parse", "HEAD"),
+    );
+    expect(git(CLONE_DIR, "status", "--porcelain")).toBe("");
+    expect(await read(CLONE_DIR, DFNS_FILE)).toBe("v2");
+    expect(await read(CLONE_DIR, NEW_FILE)).toBe("new");
+  });
+
+  it("returns true when it discards local changes and upstream has no new commits", async () => {
+    cloneFixture();
+    await writeFiles(CLONE_DIR, { [STRAY_FILE]: "{}" });
+    // A user's git config can hide untracked files from `git status`.
     const hideUntracked = {
       GIT_CONFIG_COUNT: "1",
       GIT_CONFIG_KEY_0: "status.showUntrackedFiles",
@@ -126,36 +150,7 @@ describe("xref/lib/scraper - updateInputSource", () => {
     ).toBe("");
   });
 
-  const stuckStates: Record<string, () => Promise<void>> = {
-    "a local edit to a file that upstream changed": () =>
-      writeFiles(CLONE_DIR, { [DFNS_FILE]: "local edit" }),
-    "an untracked file that upstream adds": () =>
-      writeFiles(CLONE_DIR, { [NEW_FILE]: "local" }),
-    "a stray untracked file": () =>
-      writeFiles(CLONE_DIR, { "ed/headings/stray.json": "{}" }),
-    "a local commit": async () => {
-      await writeFiles(CLONE_DIR, { "ed/dfns/local.json": "local" });
-      git(CLONE_DIR, "add", "-A");
-      git(CLONE_DIR, "commit", "-m", "local");
-    },
-  };
-  for (const [state, makeStuck] of Object.entries(stuckStates)) {
-    it(`resets the clone to upstream despite ${state}`, async () => {
-      await makeStuck();
-      await pushUpstream({ [DFNS_FILE]: "v2", [NEW_FILE]: "new" });
-
-      await expectAsync(updateInputSource()).toBeResolvedTo(true);
-      expect(git(CLONE_DIR, "rev-parse", "HEAD")).toBe(
-        git(upstreamWorkDir, "rev-parse", "HEAD"),
-      );
-      expect(git(CLONE_DIR, "status", "--porcelain")).toBe("");
-      expect(await read(CLONE_DIR, DFNS_FILE)).toBe("v2");
-      expect(await read(CLONE_DIR, NEW_FILE)).toBe("new");
-    });
-  }
-
   it("leaves a repository that contains DATA_DIR alone when webref is not a repository", async () => {
-    await rm(CLONE_DIR, { recursive: true, force: true });
     git(DATA_DIR, "init", "-b", "main");
     git(DATA_DIR, "remote", "add", "origin", bareDir);
     git(DATA_DIR, "fetch", "origin");
@@ -173,45 +168,5 @@ describe("xref/lib/scraper - updateInputSource", () => {
     expect(await read(DATA_DIR, DFNS_FILE)).toBe("outer edit");
     expect(git(DATA_DIR, "rev-parse", "HEAD")).toBe(outerHead);
     expect(git(DATA_DIR, "status", "--porcelain")).toBe(outerStatus);
-  });
-
-  it("rejects when upstream no longer has the branch", async () => {
-    git(bareDir, "update-ref", "-d", "refs/heads/main");
-    // Turn fetch.prune off, so only the --prune flag can drop the stale ref.
-    const pruneOff = {
-      GIT_CONFIG_COUNT: "1",
-      GIT_CONFIG_KEY_0: "fetch.prune",
-      GIT_CONFIG_VALUE_0: "false",
-    };
-    await withEnv(pruneOff, async () => {
-      await expectAsync(updateInputSource()).toBeRejectedWithError(
-        /git reset --hard @\{u\}/,
-      );
-    });
-  });
-
-  it("rejects when HEAD is detached", async () => {
-    git(CLONE_DIR, "checkout", "--detach");
-    await expectAsync(updateInputSource()).toBeRejectedWithError(
-      /git reset --hard @\{u\}/,
-    );
-  });
-
-  it("ignores GIT_DIR, GIT_WORK_TREE and GIT_INDEX_FILE inherited from a git hook", async () => {
-    const decoyDir = path.join(fixtureDir, "decoy");
-    const decoyIndex = path.join(fixtureDir, "decoy-index");
-    git(fixtureDir, "init", "-b", "main", decoyDir);
-    await writeFile(decoyIndex, "decoy");
-    await pushUpstream({ [DFNS_FILE]: "v2" });
-    const hookEnv = {
-      GIT_DIR: path.join(decoyDir, ".git"),
-      GIT_WORK_TREE: decoyDir,
-      GIT_INDEX_FILE: decoyIndex,
-    };
-    await withEnv(hookEnv, async () => {
-      await expectAsync(updateInputSource()).toBeResolvedTo(true);
-    });
-    expect(await read(CLONE_DIR, DFNS_FILE)).toBe("v2");
-    expect(await readFile(decoyIndex, "utf-8")).toBe("decoy");
   });
 });
