@@ -150,7 +150,7 @@ describe("xref/lib/scraper - updateInputSource", () => {
     ).toBe("");
   });
 
-  it("leaves a repository that contains DATA_DIR alone when webref is not a repository", async () => {
+  it("leaves a repository at DATA_DIR alone when webref is not a repository", async () => {
     git(DATA_DIR, "init", "-b", "main");
     git(DATA_DIR, "remote", "add", "origin", bareDir);
     git(DATA_DIR, "fetch", "origin");
@@ -162,8 +162,9 @@ describe("xref/lib/scraper - updateInputSource", () => {
     const outerHead = git(DATA_DIR, "rev-parse", "HEAD");
     const outerStatus = git(DATA_DIR, "status", "--porcelain");
 
+    // Git stops at the ceiling before it can report the repository at DATA_DIR.
     await expectAsync(updateInputSource()).toBeRejectedWithError(
-      /is not the root of a git repository/,
+      /rev-parse --show-toplevel/,
     );
     expect(await read(DATA_DIR, DFNS_FILE)).toBe("outer edit");
     expect(git(DATA_DIR, "rev-parse", "HEAD")).toBe(outerHead);

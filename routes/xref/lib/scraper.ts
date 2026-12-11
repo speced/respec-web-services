@@ -131,10 +131,17 @@ export async function updateInputSource() {
     return true;
   }
 
+  // The ceiling keeps git out of DATA_DIR and everything above it, so a damaged
+  // `webref/.git` cannot send `reset --hard` into an enclosing repository.
   const git = (args: string) =>
-    sh(`git ${args}`, { output: "stream", cwd: INPUT_DIR_BASE });
-  // Keep this check: `reset --hard` and `clean -fd` destroy work in whichever
-  // repository git finds, and git looks above `webref/` when it is not one.
+    sh(`git ${args}`, {
+      output: "stream",
+      cwd: INPUT_DIR_BASE,
+      env: { GIT_CEILING_DIRECTORIES: realpathSync.native(DATA_DIR) },
+    });
+  // Second guard, for setups the ceiling cannot stop (`GIT_WORK_TREE`,
+  // `core.worktree`): `reset --hard` and `clean -fd` destroy work in whichever
+  // repository git finds.
   const toplevel = await git("rev-parse --show-toplevel");
   if (realpathSync.native(toplevel) !== realpathSync.native(INPUT_DIR_BASE)) {
     throw new Error(
