@@ -56,6 +56,6 @@
     "jasmine": "^7.0.0",
     "node-mocks-http": "^1.18.1",
     "simple-git-hooks": "^2.14.0",
-    "typescript": "^7.0.2"
+    "typescript": "^7.1.2"
   }
 }
