@@ -224,8 +224,8 @@ importers:
         specifier: ^4.2.3
         version: 4.2.3
       jasmine:
-        specifier: ^7.0.0
-        version: 7.0.0
+        specifier: ^7.1.0
+        version: 7.1.0
       node-mocks-http:
         specifier: ^1.18.1
         version: 1.18.1(@types/express@5.0.6)(@types/node@26.6.12)
@@ -754,11 +754,11 @@ packages:
   is-promise@4.0.0:
     resolution: {integrity: sha512-hvpoI6korhJMnej285dSg6nu1+e6uxs7zG3BYAm5byqDsgJNWwxzM6z6iZiAgQR4TJ30JmBTOwqZUw3WlyH3AQ==}
 
-  jasmine-core@7.0.2:
-    resolution: {integrity: sha512-YMVijt84KPQQFm1db1AQAxTXfq0k3wU06OkepLViljURFqiRQ7EYYX2eUAshhUv9fA9t1E2N65GrdqvupA9VPQ==}
+  jasmine-core@7.1.0:
+    resolution: {integrity: sha512-1/3PQ6jz1bFE+rBBiOtx51lvmgC8ZZyc/53aQ78yFwr7EehR2y8nhEAA/LfDKGVlHDHT/uf+jwsE05m3Uheezg==}
 
-  jasmine@7.0.0:
-    resolution: {integrity: sha512-rnjiyg1LAhFZMoyU8ei/Wqyvti5oCzFhW7ZtkD6o+CSx3LpU9aYurPrh5BKyX3coGvmdEVYPC2HYh1rrBvZoWg==}
+  jasmine@7.1.0:
+    resolution: {integrity: sha512-skmdVJR8XyxaWcXCw3LFeSilfJx15yAu2bOpBXqnjytn/jBb+eP3HRjAAwAlXQN23wppRtqTqTQU3MzlIjUG0g==}
     hasBin: true
 
   lower-case@2.0.2:
@@ -1516,13 +1516,13 @@ snapshots:
 
   is-promise@4.0.0: {}
 
-  jasmine-core@7.0.2: {}
+  jasmine-core@7.1.0: {}
 
-  jasmine@7.0.0:
+  jasmine@7.1.0:
     dependencies:
       '@jasminejs/reporters': 1.1.0
       glob: 14.0.6
-      jasmine-core: 7.0.2
+      jasmine-core: 7.1.0
 
   lower-case@2.0.2:
     dependencies:
